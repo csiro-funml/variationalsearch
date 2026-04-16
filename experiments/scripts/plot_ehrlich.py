@@ -35,7 +35,21 @@ STR_REPS = {
     "tfm": "TFM",
     "lstm": "LSTM",
     "mf": "MF",
+    "_ei": " (EI)",
+    "_pi": " (PI)",
 }
+
+
+def _method_name(path: str) -> str:
+    """Extract method name from a result filename.
+
+    Handles both old (``solver_seed.npz``) and new
+    (``solver_utility_seed.npz``) naming conventions by treating
+    everything before the final underscore-separated token as the
+    method name.
+    """
+    parts = Path(path).stem.split("_")
+    return "_".join(parts[:-1])
 
 
 @click.command()
@@ -77,8 +91,9 @@ def plot_results(resultsdir, ystar, trainsize, batchsize, fileprefix):
 
     # Get all unique methods
     resfiles = glob((basedir / "*.npz").as_posix())
-    methods = set([Path(f).stem.split("_")[0] for f in resfiles])
-    method_files = {m: [f for f in resfiles if m in f] for m in methods}
+    methods = set(_method_name(f) for f in resfiles)
+    method_files = {m: [f for f in resfiles if _method_name(f) == m]
+                    for m in methods}
 
     cycler = plt.cycler(
         color=plt.cm.viridis_r(np.linspace(0.05, 0.95, len(methods)))

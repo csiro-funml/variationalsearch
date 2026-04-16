@@ -233,6 +233,45 @@ class QuantileThreshold(Threshold):
         return best_f
 
 
+class LFBOLabeller(Labeller):
+    """Marker base for labellers that return continuous LFBO weights.
+
+    Subclasses return non-negative utility weights instead of binary
+    labels.  The solver uses this type to select
+    :class:`~vsd.acquisition.LogEIClassifierAcquisition` (raw logits)
+    rather than :class:`~vsd.acquisition.LogPIClassifierAcquisition`
+    (log-probabilities).
+    """
+
+    pass
+
+
+class EIThreshold(LFBOLabeller, QuantileThreshold):
+    """Expected-Improvement utility weights: ``max(y - τ, 0)``.
+
+    Returns continuous non-negative weights instead of binary labels.
+    Positive weights are normalised to mean 1 following LFBO §3.3
+    (Song et al. 2022).  When passed to :func:`~vsd.cpe.fit_cpe_labels`
+    the LFBO weighted-classification loss is used automatically.
+    """
+
+    def labels(self, y: Tensor | np.ndarray) -> Tensor | np.ndarray:
+        """Return EI utility weights ``max(y - τ, 0)`` normalised to mean 1."""
+        if self.update_on_call:
+            self.update(y)
+        improvement = y - self.best_f
+        if isinstance(improvement, Tensor):
+            weights = improvement.clamp(min=0.0).float()
+        else:
+            weights = np.maximum(improvement, 0.0).astype(np.float32)
+        # Normalise positive weights to mean 1 (Song et al. 2022, §3.3).
+        pos = weights > 0
+        n_pos = int(pos.sum()) if isinstance(pos, np.ndarray) else pos.sum().item()
+        if n_pos > 0:
+            weights[pos] = weights[pos] / weights[pos].mean()
+        return weights
+
+
 class AnnealedThreshold(QuantileThreshold):
     """Progressively tighten the quantile threshold according to an annealing schedule."""
 

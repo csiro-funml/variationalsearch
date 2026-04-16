@@ -34,7 +34,7 @@ from vsd.proposals import (
 )
 from vsd.solvers import CbASSolver, VSDSolverIW
 from vsd.cpe import CNNClassProbability
-from vsd.labellers import BudgetAnnealedThreshold
+from vsd.labellers import BudgetAnnealedThreshold, EIThreshold
 
 SEQLEN_SETTING = {
     15: dict(motif_length=4, n_motifs=2, quantization=4),
@@ -50,7 +50,7 @@ NHEADS = 4
 DLAYERS = 2
 PRIOR_VAL_PROB = 0
 PRIOR_MAXITER = 601
-PRIOR_DROPOUT = {15: 0.5, 32: 0.4, 64: 0.3}
+PRIOR_DROPOUT = {15: 0.5, 32: 0.4, 64: 0.3, 256: 0.2}
 CPE_PARAMS = dict(
     ckernel=5,
     xkernel=3,
@@ -150,15 +150,22 @@ def plot_all_y(obs: SimpleObserver, ax: plt.Axes, start_from: int = 0):
 )
 @click.option("--seed", type=int, default=42, help="random seed.")
 @click.option(
+    "--utility",
+    type=click.Choice(["pi", "ei"]),
+    default="pi",
+    help="Acquisition utility: pi (binary labels) or ei (LFBO EI weights).",
+)
+@click.option(
     "--poli",
     is_flag=True,
     help="use the poli-inbuilt ehrlich function implementation.",
 )
-def main(solver, sequence_length, max_iter, bsize, logdir, device, seed, poli):
+def main(solver, sequence_length, max_iter, bsize, logdir, device, seed, utility, poli):
     # Setup logging
+    run_name = f"{solver}_{utility}_{seed}"
     logdir = Path(logdir) / sequence_length
     logdir.mkdir(exist_ok=True, parents=True)
-    logfile = logdir / Path(f"{solver}_{seed}.log")
+    logfile = logdir / f"{run_name}.log"
     logging.basicConfig(
         level=logging.INFO,
         handlers=[
@@ -179,10 +186,10 @@ def main(solver, sequence_length, max_iter, bsize, logdir, device, seed, poli):
     )
     if poli:
         log.info("Using built-in poli Ehrlich implementation.")
-        black_box, ystar, x0 = _erhlich_poli(sequence_length, seed, bsize)
+        black_box, ystar, x0 = _ehrlich_poli(sequence_length, seed, bsize)
     else:
         log.info("Using Holo bench Ehrlich implementation.")
-        black_box, ystar, x0 = _erhlich_holo(sequence_length, seed, bsize)
+        black_box, ystar, x0 = _ehrlich_holo(sequence_length, seed, bsize)
     y0 = black_box(x0)
 
     # Set up a history logger
@@ -200,7 +207,10 @@ def main(solver, sequence_length, max_iter, bsize, logdir, device, seed, poli):
         "cbas-tfm",
     ):
         alpha_len = len(black_box.alphabet)
-        threshold = BudgetAnnealedThreshold(p0=0.5, pT=0.99, T=max_iter)
+        if utility == "ei":
+            threshold = EIThreshold(percentile=0.5)
+        else:
+            threshold = BudgetAnnealedThreshold(p0=0.5, pT=0.99, T=max_iter)
         cpe = CNNClassProbability(
             seq_len=sequence_length, alpha_len=alpha_len, **CPE_PARAMS
         )
@@ -300,7 +310,7 @@ def main(solver, sequence_length, max_iter, bsize, logdir, device, seed, poli):
         ax.axvline(len(x0), color="red", label="training cuttoff")
         ax.legend()
     fig.tight_layout()
-    figurefile = logdir / f"{solver}_{seed}.png"
+    figurefile = logdir / f"{run_name}.png"
     plt.savefig(figurefile)
     plt.close()
 
@@ -310,7 +320,7 @@ def main(solver, sequence_length, max_iter, bsize, logdir, device, seed, poli):
             observer.x_s[1:] = [
                 np.array(list(x[0, 0])) for x in observer.x_s[1:]
             ]
-        resultsfile = logdir / f"{solver}_{seed}.npz"
+        resultsfile = logdir / f"{run_name}.npz"
         np.savez(
             resultsfile, x=np.vstack(observer.x_s), y=np.vstack(observer.y_s)
         )
@@ -320,7 +330,7 @@ def main(solver, sequence_length, max_iter, bsize, logdir, device, seed, poli):
     black_box.terminate()
 
 
-def _erhlich_poli(sequence_length, seed, bsize):
+def _ehrlich_poli(sequence_length, seed, bsize):
     problem = EhrlichProblemFactory().create(
         sequence_length=sequence_length,
         return_value_on_unfeasible=-1,
@@ -343,7 +353,7 @@ def _erhlich_poli(sequence_length, seed, bsize):
     return black_box, ystar, x0
 
 
-def _erhlich_holo(sequence_length, seed, bsize):
+def _ehrlich_holo(sequence_length, seed, bsize):
     problem = EhrlichHoloProblemFactory().create(
         sequence_length=sequence_length,
         return_value_on_unfeasible=-1,

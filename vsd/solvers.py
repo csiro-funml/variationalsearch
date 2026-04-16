@@ -22,6 +22,7 @@ from torch import Tensor
 from vsd.acquisition import (
     AcquisitionFunction,
     CbASAcquisition,
+    LogEIClassifierAcquisition,
     LogPIClassifierAcquisition,
     MarginalAcquisition,
     PreferenceAcquisition,
@@ -52,7 +53,7 @@ from vsd.proposals import (
     MaskedSearchDistribution,
     fit_ml,
 )
-from vsd.labellers import Labeller, Threshold, ParetoFront
+from vsd.labellers import Labeller, LFBOLabeller, Threshold, ParetoFront
 
 LOG = logging.getLogger(name=__name__)
 
@@ -157,7 +158,10 @@ class _VariationalSolver(ABC, StepByStepSolver):
         self.acq_fn_kwargs = {} if acq_fn_kwargs is None else acq_fn_kwargs
 
         self.fit = False  # 0th round fitting flag
-        self.acq = LogPIClassifierAcquisition(model=self.cpe)
+        if isinstance(self.labeller, LFBOLabeller):
+            self.acq = LogEIClassifierAcquisition(model=self.cpe)
+        else:
+            self.acq = LogPIClassifierAcquisition(model=self.cpe)
 
         self.cpe_options = setdefaults(
             cpe_options,
@@ -210,9 +214,10 @@ class _VariationalSolver(ABC, StepByStepSolver):
 
         LOG.info("Fitting CPE ...")
         z = self.labeller(y).float()
+        n_pos = (z > 0).sum().item()
         LOG.info(
-            f"Label count = {z.sum()}, "
-            f"proportion = {z.mean().detach().cpu().numpy():.3f}."
+            f"Positive count = {n_pos}, "
+            f"weight mean = {z.mean().detach().cpu().numpy():.3f}."
         )
         if not self.fit and self.cpe_validation_prop > 0:
             LOG.info("Using hold out validation for the 0th round ...")
@@ -248,7 +253,7 @@ class _VariationalSolver(ABC, StepByStepSolver):
         # Update best sequences to mutate
         if isinstance(self.vdistribution, MaskedSearchDistribution):
             LOG.info("Update seed sequences in proposal ...")
-            xb = x[z == 1]
+            xb = x[z > 0]
             self.vdistribution.set_seeds(xb)
             if isinstance(self.prior, MaskedSearchDistribution):
                 LOG.info("Update seed sequences in prior ...")
@@ -445,9 +450,10 @@ class _MooVariationalSolver(ABC, StepByStepSolver):
 
         LOG.info("Fitting Pareto CPE ...")
         z = self.labeller(y).float()
+        n_pos = (z > 0).sum().item()
         LOG.info(
-            f"Label count = {z.sum()}, "
-            f"proportion = {z.mean().detach().cpu().numpy():.3f}"
+            f"Positive count = {n_pos}, "
+            f"weight mean = {z.mean().detach().cpu().numpy():.3f}"
         )
         self._fit_cpe(self.pareto_cpe, x, z, u)
 
@@ -457,7 +463,7 @@ class _MooVariationalSolver(ABC, StepByStepSolver):
 
         LOG.info("Updating preference distribution ...")
         Uz = (
-            u[z == 1, :]
+            u[z > 0, :]
             if (self.fit_only_pareto_directions and self.fit)
             else u
         )
@@ -474,7 +480,7 @@ class _MooVariationalSolver(ABC, StepByStepSolver):
         # Update best sequences to mutate
         if isinstance(self.vdistribution.cproposal, CondMutationProposal):
             LOG.info("Update seed sequences in proposal ...")
-            xb, ub = x[z == 1], u[z == 1]
+            xb, ub = x[z > 0], u[z > 0]
             self.vdistribution.cproposal.set_seeds(xb, ub)
             if isinstance(self.prior, CondMutationProposal):
                 LOG.info("Update seed sequences in prior ...")

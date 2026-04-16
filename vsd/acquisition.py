@@ -51,6 +51,31 @@ class LogPIClassifierAcquisition(torch.nn.Module):
         return self.model(_squeeze(X))
 
 
+class LogEIClassifierAcquisition(torch.nn.Module):
+    """Log Expected-Improvement acquisition via an LFBO classifier.
+
+    Returns **raw logits** from a :class:`ClassProbabilityModel` trained with
+    the LFBO weighted-classification loss.  Under this loss the logit
+    converges to ``log EI(x) + const`` (Song et al. 2022, Corollary 3.5).
+
+    Use with :class:`VariationalSearchAcquisition` to target
+    ``q* ∝ p(x) EI(x)^{1/λ}``.
+
+    Parameters
+    ----------
+    model : ClassProbabilityModel
+        A classifier trained with continuous EI weights via
+        :func:`~vsd.cpe.fit_cpe_labels`.
+    """
+
+    def __init__(self, model: ClassProbabilityModel) -> None:
+        super().__init__()
+        self.model = model
+
+    def forward(self, X: Tensor) -> Tensor:
+        return self.model(_squeeze(X), return_logits=True)
+
+
 class PIClassiferAcquisition(LogPIClassifierAcquisition):
     """Probability of Improvement via a classifier.
 

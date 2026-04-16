@@ -775,7 +775,9 @@ def fit_cpe_labels(
     X : Tensor
         Training inputs of shape ``(N, Dx)``.
     z : Tensor
-        Binary labels aligned with ``X``.
+        Labels aligned with ``X``.  May be binary ``{0, 1}`` (standard BCE)
+        or non-negative continuous weights such as EI utility (LFBO loss,
+        Song et al. 2022).
     U : Tensor, optional
         Optional preferences of shape ``(N, Du)``.
     X_val : Tensor, optional
@@ -813,7 +815,8 @@ def fit_cpe_labels(
     optimizer_options = {} if optimizer_options is None else optimizer_options
     stop_options = {} if stop_options is None else stop_options
     optim = optimizer(model.parameters(), **optimizer_options)
-    lossfn = torch.nn.BCEWithLogitsLoss()
+    _binary = _is_binary(z)
+    lossfn = torch.nn.BCEWithLogitsLoss() if _binary else _lfbo_loss
     stopping_criterion = SEPlateauStopping(**stop_options)  # type: ignore
 
     if X_val is None:
@@ -867,6 +870,19 @@ def _get_labels(
     if isinstance(labeller, float):
         return (y >= labeller).float()
     return labeller(y).float()
+
+
+def _is_binary(z: Tensor) -> bool:
+    """Check if labels are binary {0, 1}."""
+    return ((z == 0) | (z == 1)).all().item()
+
+
+def _lfbo_loss(logits: Tensor, z: Tensor) -> Tensor:
+    """LFBO weighted classification loss (Song et al. 2022, Eq 7).
+
+    ``-(z * logsigmoid(s) + logsigmoid(-s)).mean()``
+    """
+    return -(z * fnn.logsigmoid(logits) + fnn.logsigmoid(-logits)).mean()
 
 
 def _derangement(n: int, device=None, max_attempts=20):
