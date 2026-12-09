@@ -46,6 +46,8 @@ installation with `venv` and `pip` are,
 
 ### Installing the VSD experiments
 
+> **Note**: we only recommend this for reproducing the exact experimental results. A number of fixes have been applied to VSD since this tagged commit that make the method much more robust and computationally efficient.
+
 To run the exact experiments and algorithms from the ICLR 2025 _Variational
 Search Distributions_ paper, firstly check out the `ICLR` tag,
 
