@@ -10,6 +10,28 @@ active generation.
 
 And all code for running the experiments in the papers.
 
+## Contents
+
+- [License](#license)
+- [Installation](#installation)
+  - [Installing the VSD experiments](#installing-the-vsd-experiments)
+  - [Installing the A-GPS experiments](#installing-the-a-gps-experiments)
+  - [Development](#development)
+- [Usage](#usage)
+- [User guide: getting VSD to work well](#user-guide-getting-vsd-to-work-well)
+- [Experiments](#experiments)
+  - [Notebook](#notebook)
+  - [VSD Biological sequence experiments](#vsd-biological-sequence-experiments)
+  - [VSD Ehrlich functions](#vsd-ehrlich-functions)
+  - [VSD Handwritten digit generation](#vsd-handwritten-digit-generation)
+  - [A-GPS Synthetic Functions](#a-gps-synthetic-functions)
+  - [A-GPS Ehrlich vs. Naturalness](#a-gps-ehrlich-vs-naturalness)
+  - [A-GPS Bi-/Ngrams](#a-gps-bi-ngrams)
+  - [A-GPS Stability vs. SASA](#a-gps-stability-vs-sasa)
+- [Citations](#citations)
+- [Acknowledgements](#acknowledgements)
+- [Related work](#related-work)
+
 
 ## License
 
@@ -131,6 +153,48 @@ components.
 - `labellers`: Thresholding/Non-dominance labelling functions, for constant and
     adaptive labelling methods.
 - `preferences`: Preference direction vector distributions, q(u|z).
+
+
+## User guide: getting VSD to work well
+
+VSD has several interacting parts (prior, class probability estimator,
+variational distribution and threshold schedule), and we have had feedback
+that it can be hard to tune. The tips below have helped us in practice. Some
+come from experiments, some from theory. They are listed roughly in order of
+impact.
+
+1. **Don't let the prior overfit the initial data.** This probably matters
+   most. VSD's objective penalises the KL divergence between the variational
+   distribution and the prior, so regions with low probability under the prior
+   are unlikely to be visited. A prior that has memorised the initial designs
+   will stop the method from exploring. Regularise the prior (dropout helps,
+   see the `dropout` argument of the generative models in `proposals`, or
+   `set_dropout_p`), and hold out some data with `prior_val_prop` in the
+   solvers to check for overfitting.
+
+2. **If exploitation is still poor, turn down the KL weight.** The strength of
+   the KL divergence between the variational distribution and the prior is
+   controlled by `kl_weight` (β) in `vsd.acquisition`. Lower values put more
+   weight on the class probability estimator and less on staying close to the
+   prior. In the solvers you can set it with, for example,
+   `acq_fn_kwargs={"kl_weight": 0.1}`.
+
+3. **When training the CPE, underfitting is usually worse than overfitting.**
+   A slightly overfit class probability estimator does not seem to hurt much,
+   but an underfit one tends to reduce sample efficiency. The main thing is
+   that the CPE puts some probability mass on high-fitness (positive) labels.
+   You can check this with cross validation (see `cpe_validation_prop` in the
+   solvers). If the dataset is very small, use cross validation to choose
+   hyperparameters, then refit on the whole dataset.
+
+4. **Use a threshold schedule.** Gradually raising the fitness threshold that
+   defines a "positive" design can make a large difference. A schedule gives
+   the CPE enough positive examples to learn from early on, and helps when
+   there are very few high-fitness designs. CbAS uses a similar trick, though
+   in a slightly different way, offline. The exponential schedule we use works
+   well. See `AnnealedThreshold` and `BudgetAnnealedThreshold` in
+   `vsd.labellers`. The latter sets the schedule from a starting percentile, a
+   target percentile and the number of rounds.
 
 
 ## Experiments
@@ -407,3 +471,22 @@ Neural Information Processing Systems (NeurIPS), 2025.
 - Ehrlich functions and Foldx black boxes,
     [poli](https://github.com/MachineLearningLifeScience/poli) benchmarks.
 - LaMBO for the RFP data and original Foldx experiment https://github.com/samuelstanton/lambo.
+
+## Related work
+
+Later work builds on VSD:
+
+- [Generative Bayesian Optimization: Generative Models as Acquisition
+  Functions](https://proceedings.iclr.cc/paper_files/paper/2026/hash/cd5dbc3c149723c417c2dc2d0f575cd7-Abstract-Conference.html)
+  (GenBO), Rafael Oliveira, Dan Steinberg, Edwin Bonilla. ICLR 2026.
+  GenBO removes the class probability estimator from VSD. It trains the
+  generative model directly on (noisy) utility values, with a DPO-style loss,
+  so no intermediate classification or regression surrogate is needed.
+- [Variational Active Flow Matching for Discrete Online Black-Box
+  Optimization](https://neurips.cc/virtual/2026/loc/sydney/poster/154622)
+  (AFM), Yashvir Singh Grewal, Daniel M. Steinberg, Thang Bui, Cheng Soon Ong,
+  Edwin Bonilla. NeurIPS 2026.
+  AFM uses a discrete flow matching model as the generative backbone. It
+  rewrites VSD-style level-set KL objectives in terms of the flow model's
+  conditional endpoint distributions, so marginal likelihoods never need to be
+  evaluated.
