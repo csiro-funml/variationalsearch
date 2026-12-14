@@ -480,8 +480,9 @@ Later work builds on VSD:
   Functions](https://proceedings.iclr.cc/paper_files/paper/2026/hash/cd5dbc3c149723c417c2dc2d0f575cd7-Abstract-Conference.html)
   (GenBO), Rafael Oliveira, Dan Steinberg, Edwin Bonilla. ICLR 2026.
   GenBO removes the class probability estimator from VSD. It trains the
-  generative model directly on (noisy) utility values, with a DPO-style loss,
-  so no intermediate classification or regression surrogate is needed.
+  generative model directly on (noisy) utility values, with a DPO-style or
+  forward-KL loss, so no intermediate classification or regression
+  surrogate is needed.
 - [Variational Active Flow Matching for Discrete Online Black-Box
   Optimization](https://neurips.cc/virtual/2026/loc/sydney/poster/154622)
   (AFM), Yashvir Singh Grewal, Daniel M. Steinberg, Thang Bui, Cheng Soon Ong,
